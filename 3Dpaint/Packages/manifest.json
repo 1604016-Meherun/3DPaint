@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "com.eac.dataecho.logger": "https://github.com/atitkh/dataecho-unity-plugin.git",
+    "com.eac.dataecho.logger": "https://github.com/eac-basu-lab/dataecho-unity-plugin.git",
     "com.github.siccity.xnode": "https://github.com/Siccity/xNode.git",
     "com.unity.2d.sprite": "1.0.0",
     "com.unity.collab-proxy": "2.8.2",

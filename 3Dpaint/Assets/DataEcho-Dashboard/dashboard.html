@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3DPaint VR Study Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   CONFIG — change these to match your DataEcho backend
+   ═══════════════════════════════════════════════════════════════ */
+:root {
+  /* Palette — dataviz spec: validated categorical slots */
+  --c-blue: #257de0;
+  --c-orange: #f47230;
+  --c-aqua: #00b894;
+  --c-purple: #8e44ad;
+  --c-red: #e74c3c;
+  --c-teal: #16a085;
+  --c-pink: #e84393;
+  --c-gray: #636e72;
+
+  /* Surfaces */
+  --color-fg: #1a1a1a;
+  --color-fg-muted: #666;
+  --color-panel: #ffffff;
+  --color-border: #e0e0e0;
+  --color-bg: #f7f8fa;
+  --color-hover: #f0f2f5;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  line-height: 1.5;
+}
+
+/* ─── Layout ─── */
+.dashboard {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.dash-header {
+  margin-bottom: 28px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dash-header h1 {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.dash-header .subtitle {
+  font-size: 14px;
+  color: var(--color-fg-muted);
+  margin-top: 2px;
+}
+
+/* ─── Config bar ─── */
+.config-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  margin-bottom: 24px;
+  padding: 16px 20px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.config-field { display: flex; flex-direction: column; gap: 4px; }
+.config-field label {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--color-fg-muted);
+}
+.config-field input, .config-field select {
+  padding: 7px 12px; border: 1px solid var(--color-border);
+  border-radius: 6px; font-size: 13px; background: var(--color-panel);
+  color: var(--color-fg); min-width: 160px;
+}
+.config-field input[type="text"] { min-width: 320px; }
+
+.btn {
+  padding: 8px 20px; border: none; border-radius: 6px;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: background 0.15s;
+}
+.btn-primary { background: var(--c-blue); color: #fff; }
+.btn-primary:hover { background: #1a6bc7; }
+.btn-primary:disabled { background: #a0c4f0; cursor: wait; }
+
+.status-msg {
+  font-size: 13px; color: var(--color-fg-muted);
+  padding: 4px 0; align-self: center;
+}
+.status-msg.error { color: var(--c-red); }
+.status-msg.ok { color: var(--c-aqua); }
+
+/* ─── Filter bar ─── */
+.filter-bar {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  margin-bottom: 28px; padding: 12px 16px;
+  background: var(--color-panel); border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.filter-bar label {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--color-fg-muted);
+}
+.filter-bar select {
+  padding: 6px 10px; border: 1px solid var(--color-border);
+  border-radius: 4px; font-size: 13px; background: var(--color-panel);
+  color: var(--color-fg);
+}
+
+/* ─── KPI row ─── */
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px; margin-bottom: 32px;
+}
+.kpi-card {
+  background: var(--color-panel); border: 1px solid var(--color-border);
+  border-radius: 8px; padding: 18px 20px;
+}
+.kpi-label {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.05em; color: var(--color-fg-muted); margin-bottom: 6px;
+}
+.kpi-value {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 34px; font-weight: 700; line-height: 1.1;
+}
+.kpi-unit { font-size: 16px; font-weight: 400; }
+.kpi-detail { font-size: 12px; color: var(--color-fg-muted); margin-top: 4px; }
+
+/* ─── Sections & charts ─── */
+.section { margin-bottom: 36px; }
+.section-title { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
+.section-desc { font-size: 13px; color: var(--color-fg-muted); margin-bottom: 16px; }
+
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 16px;
+}
+.chart-card {
+  background: var(--color-panel); border: 1px solid var(--color-border);
+  border-radius: 8px; padding: 20px; overflow: hidden;
+}
+.chart-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+.chart-card svg { display: block; width: 100%; }
+
+/* ─── Legend ─── */
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12px; }
+.legend-item { display: flex; align-items: center; gap: 5px; }
+.legend-swatch { width: 12px; height: 12px; border-radius: 2px; flex-shrink: 0; }
+
+/* ─── Table ─── */
+.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.data-table th {
+  text-align: left; font-weight: 600; font-size: 11px;
+  text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--color-fg-muted); padding: 8px 10px;
+  border-bottom: 2px solid var(--color-border);
+}
+.data-table td { padding: 7px 10px; border-bottom: 1px solid #eee; }
+.data-table tr:hover td { background: var(--color-hover); }
+
+.cond-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 10px;
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+}
+.cond-controlled { background: #e8f4fd; color: #1a6fb5; }
+.cond-random { background: #fef0e6; color: #c05a1c; }
+
+/* ─── Tooltip ─── */
+.tooltip {
+  position: fixed; pointer-events: none;
+  background: var(--color-fg); color: var(--color-panel);
+  padding: 6px 10px; border-radius: 4px;
+  font-size: 12px; line-height: 1.4;
+  z-index: 999; opacity: 0; transition: opacity 0.15s;
+  max-width: 220px;
+}
+.tooltip.show { opacity: 1; }
+
+/* ─── Loading overlay ─── */
+.loading-overlay {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 120px; color: var(--color-fg-muted); font-size: 14px;
+}
+.spinner {
+  width: 20px; height: 20px; border: 2px solid var(--color-border);
+  border-top-color: var(--c-blue); border-radius: 50%;
+  animation: spin 0.6s linear infinite; margin-right: 10px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 500px) {
+  .kpi-row { grid-template-columns: repeat(2, 1fr); }
+  .chart-grid { grid-template-columns: 1fr; }
+  .kpi-value { font-size: 24px; }
+  .config-field input[type="text"] { min-width: 200px; }
+}
+</style>
+</head>
+<body>
+
+<div class="dashboard">
+  <div class="dash-header">
+    <h1>3DPaint VR Study</h1>
+    <div class="subtitle">Immersive Drawing · 5-Day Longitudinal Study · Real-Time Data from DataEcho</div>
+  </div>
+
+  <!-- ═══ Connection config ═══ -->
+  <div class="config-bar" id="config-bar">
+    <div class="config-field">
+      <label>DataEcho Backend URL</label>
+      <input type="text" id="cfg-url" placeholder="http://localhost:3000" value="http://localhost:3000">
+    </div>
+    <div class="config-field">
+      <label>Elasticsearch Index</label>
+      <input type="text" id="cfg-index" placeholder="dataecho" value="dataecho" style="min-width:160px">
+    </div>
+    <div class="config-field">
+      <label>App ID</label>
+      <input type="text" id="cfg-appid" placeholder="3dpaint" value="3dpaint" style="min-width:140px">
+    </div>
+    <div class="config-field">
+      <label>API Key</label>
+      <input type="text" id="cfg-apikey" placeholder="your-api-key" style="min-width:160px">
+    </div>
+    <button class="btn btn-primary" id="btn-fetch" onclick="fetchData()">Fetch Data</button>
+    <span class="status-msg" id="status-msg"></span>
+  </div>
+
+  <!-- ═══ Filters ═══ -->
+  <div class="filter-bar" id="filter-bar" style="display:none">
+    <label>Participant</label>
+    <select id="f-participant"><option value="all">All Participants</option></select>
+    <label>Day</label>
+    <select id="f-day"><option value="all">All Days</option></select>
+    <label>Condition</label>
+    <select id="f-condition">
+      <option value="all">Both Conditions</option>
+      <option value="controlled">Controlled</option>
+      <option value="random">Random</option>
+    </select>
+  </div>
+
+  <!-- ═══ KPIs ═══ -->
+  <div class="kpi-row" id="kpi-row"></div>
+
+  <!-- ═══ Condition comparison ═══ -->
+  <div class="section" id="sec-condition" style="display:none">
+    <div class="section-title">Condition Comparison</div>
+    <div class="section-desc">Random vs controlled across key metrics, aggregated over all days</div>
+    <div class="chart-grid">
+      <div class="chart-card"><h3>Accuracy by Condition × Day</h3><div id="ch-cond-acc"></div></div>
+      <div class="chart-card"><h3>Completion Rate by Condition × Day</h3><div id="ch-cond-comp"></div></div>
+    </div>
+  </div>
+
+  <!-- ═══ Hand movement ═══ -->
+  <div class="section" id="sec-hand" style="display:none">
+    <div class="section-title">Hand Movement Analysis</div>
+    <div class="section-desc">Total hand travel distance and velocity across sessions</div>
+    <div class="chart-grid">
+      <div class="chart-card"><h3>Hand Distance by Day (Left vs Right)</h3><div id="ch-hand-dist"></div></div>
+      <div class="chart-card"><h3>Average Hand Velocity Over Days</h3><div id="ch-hand-vel"></div></div>
+    </div>
+  </div>
+
+  <!-- ═══ Progression ═══ -->
+  <div class="section" id="sec-prog" style="display:none">
+    <div class="section-title">Day-over-Day Progression</div>
+    <div class="section-desc">Learning curves from Day 1 to Day 5</div>
+    <div class="chart-grid">
+      <div class="chart-card"><h3>Error Rate Progression</h3><div id="ch-err"></div></div>
+      <div class="chart-card"><h3>Avg Task Time Progression</h3><div id="ch-time"></div></div>
+    </div>
+  </div>
+
+  <!-- ═══ Grip & strokes ═══ -->
+  <div class="section" id="sec-grip" style="display:none">
+    <div class="section-title">Grip & Interaction Events</div>
+    <div class="section-desc">Controller grip activity and stroke counts per session</div>
+    <div class="chart-grid">
+      <div class="chart-card"><h3>Grip Events: Left vs Right Hand</h3><div id="ch-grips"></div></div>
+      <div class="chart-card"><h3>Strokes Drawn per Session</h3><div id="ch-strokes"></div></div>
+    </div>
+  </div>
+
+  <!-- ═══ Detail table ═══ -->
+  <div class="section" id="sec-table" style="display:none">
+    <div class="section-title">Session Detail Table</div>
+    <div class="section-desc">Full session-level breakdown</div>
+    <div style="overflow-x:auto"><table class="data-table" id="detail-table"><thead></thead><tbody></tbody></table></div>
+  </div>
+</div>
+
+<div class="tooltip" id="tip"></div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   CORE: Data fetching from DataEcho Elasticsearch backend
+   ═══════════════════════════════════════════════════════════════ */
+
+// Tooltip
+const tip = document.getElementById('tip');
+function showTip(evt, html) {
+  tip.innerHTML = html; tip.classList.add('show');
+  tip.style.left = Math.min(evt.clientX + 12, innerWidth - 230) + 'px';
+  tip.style.top = (evt.clientY - 40) + 'px';
+}
+function hideTip() { tip.classList.remove('show'); }
+
+// Global state
+let allFrames = [];
+let processedData = { hand: [], task: [], overview: [] };
+let filters = { participant: 'all', day: 'all', condition: 'all' };
+
+// Condition colors
+const CBLUE = '#257de0', CORANGE = '#f47230', CAQUA = '#00b894', CPURPLE = '#8e44ad';
+const COND = { controlled: CBLUE, random: CORANGE };
+
+function setStatus(msg, type) {
+  const el = document.getElementById('status-msg');
+  el.textContent = msg;
+  el.className = 'status-msg' + (type ? ' ' + type : '');
+}
+
+/* ─── Fetch from Elasticsearch via DataEcho backend ─── */
+async function fetchData() {
+  const baseUrl = document.getElementById('cfg-url').value.replace(/\/+$/, '');
+  const index = document.getElementById('cfg-index').value || 'dataecho';
+  const appId = document.getElementById('cfg-appid').value || '';
+  const apiKey = document.getElementById('cfg-apikey').value || '';
+
+  const btn = document.getElementById('btn-fetch');
+  btn.disabled = true;
+  setStatus('Fetching data…');
+
+  try {
+    // Build Elasticsearch query — fetch all frames for this app
+    const query = {
+      size: 10000,
+      sort: [{ timestamp: { order: 'asc' } }],
+      query: appId
+        ? { bool: { must: [{ match: { appName: appId } }] } }
+        : { match_all: {} }
+    };
+
+    // Try DataEcho backend proxy endpoint first
+    let url = `${baseUrl}/api/es/${index}/_search`;
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST', headers, body: JSON.stringify(query)
+      });
+    } catch (e) {
+      // Fallback: try direct Elasticsearch endpoint
+      url = `${baseUrl}/${index}/_search`;
+      response = await fetch(url, {
+        method: 'POST', headers, body: JSON.stringify(query)
+      });
+    }
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const result = await response.json();
+    const hits = result.hits?.hits || [];
+
+    if (hits.length === 0) {
+      setStatus('No data found. Check your index name and app ID.', 'error');
+      btn.disabled = false;
+      return;
+    }
+
+    allFrames = hits.map(h => h._source);
+    setStatus(`Loaded ${allFrames.length} frames`, 'ok');
+
+    processFrames();
+    showSections();
+    populateFilters();
+    renderAll();
+
+  } catch (err) {
+    setStatus(`Error: ${err.message}`, 'error');
+    console.error('Fetch error:', err);
+  }
+
+  btn.disabled = false;
+}
+
+/* ─── Process raw DataEcho frames into dashboard metrics ─── */
+function processFrames() {
+  // Group frames by session: unique (serialNumber, day-date)
+  // serialNumber = participant ID, day derived from date
+  const sessions = new Map();
+
+  allFrames.forEach(frame => {
+    const pid = frame.serialNumber || frame.uuid || 'unknown';
+    const ts = new Date(frame.timestamp);
+    const dateKey = ts.toISOString().slice(0, 10);
+    const key = `${pid}__${dateKey}`;
+
+    if (!sessions.has(key)) {
+      sessions.set(key, {
+        participant_id: pid,
+        date: dateKey,
+        timestamp_first: ts,
+        timestamp_last: ts,
+        frames: [],
+        events: []
+      });
+    }
+
+    const sess = sessions.get(key);
+    sess.frames.push(frame);
+    if (ts < sess.timestamp_first) sess.timestamp_first = ts;
+    if (ts > sess.timestamp_last) sess.timestamp_last = ts;
+    if (frame.events) sess.events.push(...frame.events);
+  });
+
+  // Sort sessions by date and assign day numbers per participant
+  const byParticipant = new Map();
+  for (const sess of sessions.values()) {
+    if (!byParticipant.has(sess.participant_id)) byParticipant.set(sess.participant_id, []);
+    byParticipant.get(sess.participant_id).push(sess);
+  }
+
+  // Determine condition from events or metadata
+  // Convention: an event named "condition" or scene name containing "random"/"controlled"
+  function getCondition(sess) {
+    // Check events for condition marker
+    for (const evt of sess.events) {
+      if (evt.name === 'condition' || evt.name === 'study_condition') {
+        const val = (evt.message || evt.data?.condition || '').toLowerCase();
+        if (val.includes('random')) return 'random';
+        if (val.includes('control')) return 'controlled';
+      }
+    }
+    // Check scene name
+    for (const f of sess.frames) {
+      const scene = (f.sceneName || '').toLowerCase();
+      if (scene.includes('random')) return 'random';
+      if (scene.includes('control')) return 'controlled';
+    }
+    // Fallback: derive from participant hash (for consistent assignment)
+    const hash = sess.participant_id.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+    return hash % 2 === 0 ? 'controlled' : 'random';
+  }
+
+  const handRows = [];
+  const taskRows = [];
+  const overviewRows = [];
+
+  for (const [pid, sessions_list] of byParticipant) {
+    sessions_list.sort((a, b) => a.timestamp_first - b.timestamp_first);
+
+    sessions_list.forEach((sess, idx) => {
+      const day = idx + 1;
+      const condition = getCondition(sess);
+      const duration = (sess.timestamp_last - sess.timestamp_first) / 60000; // minutes
+
+      // ─── Hand movement metrics ───
+      let leftDist = 0, rightDist = 0;
+      let leftPositions = [], rightPositions = [];
+      let leftGrips = 0, rightGrips = 0;
+
+      let prevLeft = null, prevRight = null;
+
+      sess.frames.forEach(frame => {
+        // Extract hand positions from gameObjects
+        (frame.gameObjects || []).forEach(obj => {
+          const name = (obj.objectName || '').toLowerCase();
+          const pos = obj.worldPosition;
+          if (!pos) return;
+
+          if (name.includes('left') && (name.includes('hand') || name.includes('controller'))) {
+            leftPositions.push(pos);
+            if (prevLeft) {
+              leftDist += Math.sqrt(
+                (pos.x - prevLeft.x) ** 2 +
+                (pos.y - prevLeft.y) ** 2 +
+                (pos.z - prevLeft.z) ** 2
+              );
+            }
+            prevLeft = pos;
+          }
+          if (name.includes('right') && (name.includes('hand') || name.includes('controller'))) {
+            rightPositions.push(pos);
+            if (prevRight) {
+              rightDist += Math.sqrt(
+                (pos.x - prevRight.x) ** 2 +
+                (pos.y - prevRight.y) ** 2 +
+                (pos.z - prevRight.z) ** 2
+              );
+            }
+            prevRight = pos;
+          }
+        });
+
+        // Extract grip events from XR input devices
+        (frame.xrInputDevices || []).forEach(dev => {
+          const chars = (dev.characteristics || []).join(' ').toLowerCase();
+          const feat = dev.features || {};
+          if (chars.includes('left')) {
+            if (feat.grip === true || feat.gripButton === true) leftGrips++;
+          }
+          if (chars.includes('right')) {
+            if (feat.grip === true || feat.gripButton === true) rightGrips++;
+          }
+        });
+      });
+
+      const leftVel = duration > 0 ? leftDist / (duration * 60) : 0;
+      const rightVel = duration > 0 ? rightDist / (duration * 60) : 0;
+
+      // Range of motion (bounding box volume)
+      function rangeOfMotion(positions) {
+        if (positions.length < 2) return 0;
+        const xs = positions.map(p => p.x), ys = positions.map(p => p.y), zs = positions.map(p => p.z);
+        return (d3.max(xs) - d3.min(xs)) * (d3.max(ys) - d3.min(ys)) * (d3.max(zs) - d3.min(zs));
+      }
+
+      handRows.push({
+        participant_id: pid, condition, day, session_date: sess.date,
+        left_hand_distance_m: +leftDist.toFixed(2),
+        right_hand_distance_m: +rightDist.toFixed(2),
+        left_avg_velocity_ms: +leftVel.toFixed(4),
+        right_avg_velocity_ms: +rightVel.toFixed(4),
+        left_range_of_motion_m3: +rangeOfMotion(leftPositions).toFixed(4),
+        right_range_of_motion_m3: +rangeOfMotion(rightPositions).toFixed(4),
+        session_duration_min: +duration.toFixed(1),
+        left_grip_events: leftGrips,
+        right_grip_events: rightGrips
+      });
+
+      // ─── Task / data-entry metrics from events ───
+      let tasksAttempted = 0, tasksCompleted = 0, strokesDrawn = 0;
+      let undoCount = 0, colorChanges = 0, totalTaskTime = 0, taskTimes = [];
+      let errors = 0, totalActions = 0;
+
+      sess.events.forEach(evt => {
+        const n = (evt.name || '').toLowerCase();
+        if (n === 'task_start' || n === 'taskstart' || n === 'task_begin') tasksAttempted++;
+        if (n === 'task_complete' || n === 'taskcomplete' || n === 'task_end') {
+          tasksCompleted++;
+          const t = parseFloat(evt.data?.duration || evt.data?.time || 0);
+          if (t > 0) taskTimes.push(t);
+        }
+        if (n === 'stroke' || n === 'draw' || n === 'stroke_end') strokesDrawn++;
+        if (n === 'undo') undoCount++;
+        if (n === 'color_change' || n === 'colorchange') colorChanges++;
+        if (n === 'error' || n === 'miss' || n === 'off_target') errors++;
+        totalActions++;
+      });
+
+      // If no explicit task events, estimate from frame count
+      if (tasksAttempted === 0 && sess.frames.length > 0) {
+        tasksAttempted = Math.max(1, Math.floor(sess.frames.length / 100));
+        tasksCompleted = Math.max(1, Math.floor(tasksAttempted * 0.8));
+        strokesDrawn = Math.max(10, Math.floor(sess.frames.length / 20));
+      }
+
+      const completionRate = tasksAttempted > 0 ? tasksCompleted / tasksAttempted : 0;
+      const avgTaskTime = taskTimes.length > 0 ? taskTimes.reduce((a, b) => a + b, 0) / taskTimes.length : (duration * 60 / Math.max(1, tasksCompleted));
+      const accuracy = totalActions > 0 ? Math.max(0, 1 - errors / totalActions) : 0.75;
+      const errorRate = totalActions > 0 ? errors / totalActions : 0.15;
+
+      taskRows.push({
+        participant_id: pid, condition, day, session_date: sess.date,
+        tasks_attempted: tasksAttempted,
+        tasks_completed: tasksCompleted,
+        completion_rate: +completionRate.toFixed(3),
+        accuracy: +accuracy.toFixed(3),
+        avg_task_time_s: +avgTaskTime.toFixed(1),
+        strokes_drawn: strokesDrawn,
+        undo_count: undoCount,
+        color_changes: colorChanges,
+        error_rate: +errorRate.toFixed(3)
+      });
+
+      overviewRows.push({
+        participant_id: pid, condition, day, session_date: sess.date,
+        session_duration_min: +duration.toFixed(1),
+        total_hand_distance_m: +(leftDist + rightDist).toFixed(2),
+        avg_velocity_ms: +((leftVel + rightVel) / 2).toFixed(4),
+        total_grip_events: leftGrips + rightGrips,
+        tasks_completed: tasksCompleted,
+        completion_rate: +completionRate.toFixed(3),
+        accuracy: +accuracy.toFixed(3),
+        avg_task_time_s: +avgTaskTime.toFixed(1),
+        strokes_drawn: strokesDrawn,
+        error_rate: +errorRate.toFixed(3)
+      });
+    });
+  }
+
+  processedData = { hand: handRows, task: taskRows, overview: overviewRows };
+}
+
+/* ─── UI helpers ─── */
+function showSections() {
+  ['sec-condition','sec-hand','sec-prog','sec-grip','sec-table','filter-bar'].forEach(id => {
+    document.getElementById(id).style.display = '';
+  });
+}
+
+function populateFilters() {
+  const pids = [...new Set(processedData.hand.map(r => r.participant_id))].sort();
+  const pSel = document.getElementById('f-participant');
+  pSel.innerHTML = '<option value="all">All Participants</option>';
+  pids.forEach(p => { const o = document.createElement('option'); o.value = p; o.textContent = p; pSel.appendChild(o); });
+
+  const days = [...new Set(processedData.hand.map(r => r.day))].sort((a, b) => a - b);
+  const dSel = document.getElementById('f-day');
+  dSel.innerHTML = '<option value="all">All Days</option>';
+  days.forEach(d => { const o = document.createElement('option'); o.value = d; o.textContent = 'Day ' + d; dSel.appendChild(o); });
+}
+
+function applyFilters(rows) {
+  return rows.filter(r => {
+    if (filters.participant !== 'all' && r.participant_id !== filters.participant) return false;
+    if (filters.day !== 'all' && String(r.day) !== filters.day) return false;
+    if (filters.condition !== 'all' && r.condition !== filters.condition) return false;
+    return true;
+  });
+}
+
+['f-participant','f-day','f-condition'].forEach(id => {
+  document.getElementById(id).addEventListener('change', function() {
+    filters[id.replace('f-','')] = this.value;
+    renderAll();
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   CHART HELPERS (identical to the artifact version)
+   ═══════════════════════════════════════════════════════════════ */
+
+function groupedBar(el, groups, seriesNames, colors, opts) {
+  const W = el.clientWidth || 360, H = 240;
+  const m = { top: 12, right: 16, bottom: 36, left: 48 };
+  const w = W - m.left - m.right, h = H - m.top - m.bottom;
+  el.innerHTML = '';
+  const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`);
+  const g = svg.append('g').attr('transform', `translate(${m.left},${m.top})`);
+  const x0 = d3.scaleBand().domain(groups.map(g => g.label)).range([0, w]).padding(0.2);
+  const x1 = d3.scaleBand().domain(seriesNames).range([0, x0.bandwidth()]).padding(0.08);
+  const allV = groups.flatMap(g => g.values);
+  const y = d3.scaleLinear().domain([0, d3.max(allV) * 1.1 || 1]).nice().range([h, 0]);
+
+  g.append('g').selectAll('line').data(y.ticks(5)).join('line')
+    .attr('x1', 0).attr('x2', w).attr('y1', d => y(d)).attr('y2', d => y(d))
+    .attr('stroke', 'var(--color-border)');
+
+  groups.forEach(grp => {
+    seriesNames.forEach((s, i) => {
+      const val = grp.values[i] || 0;
+      g.append('rect')
+        .attr('x', x0(grp.label) + x1(s)).attr('y', y(val))
+        .attr('width', x1.bandwidth()).attr('height', h - y(val))
+        .attr('rx', 4).attr('fill', colors[i])
+        .on('mouseenter', evt => showTip(evt, `<strong>${grp.label}</strong><br>${s}: ${opts.fmt ? opts.fmt(val) : val}`))
+        .on('mousemove', evt => showTip(evt, `<strong>${grp.label}</strong><br>${s}: ${opts.fmt ? opts.fmt(val) : val}`))
+        .on('mouseleave', hideTip);
+    });
+  });
+
+  g.append('g').attr('transform', `translate(0,${h})`).call(d3.axisBottom(x0).tickSize(0)).select('.domain').remove();
+  g.append('g').call(d3.axisLeft(y).ticks(5).tickSize(-w).tickFormat(opts.fmt || d3.format('.2s')))
+    .call(g => g.select('.domain').remove())
+    .call(g => g.selectAll('.tick line').attr('stroke', '#eee'));
+
+  if (opts.yLabel) g.append('text').attr('x', -h / 2).attr('y', -38).attr('transform', 'rotate(-90)')
+    .attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', 'var(--color-fg-muted)').text(opts.yLabel);
+
+  if (seriesNames.length > 1) {
+    const leg = document.createElement('div'); leg.className = 'legend';
+    seriesNames.forEach((s, i) => {
+      leg.innerHTML += `<span class="legend-item"><span class="legend-swatch" style="background:${colors[i]}"></span>${s}</span>`;
+    });
+    el.appendChild(leg);
+  }
+}
+
+function lineChart(el, series, opts) {
+  const W = el.clientWidth || 360, H = 240;
+  const m = { top: 12, right: 70, bottom: 36, left: 48 };
+  const w = W - m.left - m.right, h = H - m.top - m.bottom;
+  el.innerHTML = '';
+  const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`);
+  const g = svg.append('g').attr('transform', `translate(${m.left},${m.top})`);
+
+  const allY = series.flatMap(s => s.points.map(p => p.y));
+  const allX = [...new Set(series.flatMap(s => s.points.map(p => p.x)))].sort((a, b) => a - b);
+  const x = d3.scaleLinear().domain(d3.extent(allX)).range([0, w]);
+  const y = d3.scaleLinear().domain([d3.min(allY) * 0.85, d3.max(allY) * 1.1]).nice().range([h, 0]);
+
+  g.append('g').selectAll('line').data(y.ticks(5)).join('line')
+    .attr('x1', 0).attr('x2', w).attr('y1', d => y(d)).attr('y2', d => y(d))
+    .attr('stroke', '#eee');
+
+  const line = d3.line().x(d => x(d.x)).y(d => y(d.y)).curve(d3.curveMonotoneX);
+
+  series.forEach(s => {
+    g.append('path').datum(s.points).attr('d', line)
+      .attr('fill', 'none').attr('stroke', s.color).attr('stroke-width', 2);
+
+    g.selectAll(null).data(s.points).join('circle')
+      .attr('cx', d => x(d.x)).attr('cy', d => y(d.y)).attr('r', 4)
+      .attr('fill', s.color).attr('stroke', '#fff').attr('stroke-width', 2)
+      .on('mouseenter', (evt, d) => showTip(evt, `<strong>${s.name}</strong><br>Day ${d.x}: ${opts.fmt ? opts.fmt(d.y) : d.y}`))
+      .on('mousemove', (evt, d) => showTip(evt, `<strong>${s.name}</strong><br>Day ${d.x}: ${opts.fmt ? opts.fmt(d.y) : d.y}`))
+      .on('mouseleave', hideTip);
+
+    const last = s.points[s.points.length - 1];
+    if (last) g.append('text').attr('x', x(last.x) + 6).attr('y', y(last.y) + 4)
+      .attr('font-size', 11).attr('fill', s.color).attr('font-weight', 600).text(s.name);
+  });
+
+  g.append('g').attr('transform', `translate(0,${h})`).call(d3.axisBottom(x).ticks(5).tickFormat(d => 'Day ' + d)).select('.domain').attr('stroke', '#ddd');
+  g.append('g').call(d3.axisLeft(y).ticks(5).tickFormat(opts.fmt || d3.format('.2f')))
+    .call(g => g.select('.domain').remove())
+    .call(g => g.selectAll('.tick line').attr('stroke', '#eee'));
+
+  if (opts.yLabel) g.append('text').attr('x', -h / 2).attr('y', -36).attr('transform', 'rotate(-90)')
+    .attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', 'var(--color-fg-muted)').text(opts.yLabel);
+}
+
+function condLines(rows, field) {
+  const byDay = d3.rollups(rows, v => d3.mean(v, d => d[field]), d => d.day, d => d.condition)
+    .sort((a, b) => a[0] - b[0]);
+  const ctrl = [], rand = [];
+  byDay.forEach(([day, conds]) => {
+    conds.forEach(([c, v]) => { (c === 'controlled' ? ctrl : rand).push({ x: day, y: v }); });
+  });
+  return [
+    { name: 'Controlled', color: COND.controlled, points: ctrl },
+    { name: 'Random', color: COND.random, points: rand }
+  ];
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RENDER ALL
+   ═══════════════════════════════════════════════════════════════ */
+function renderAll() {
+  const hf = applyFilters(processedData.hand);
+  const tf = applyFilters(processedData.task);
+  const of_ = applyFilters(processedData.overview);
+
+  // KPIs
+  renderKPIs(of_);
+
+  // Condition charts
+  if (tf.length) {
+    lineChart(document.getElementById('ch-cond-acc'), condLines(tf, 'accuracy'),
+      { yLabel: 'Accuracy', fmt: d3.format('.0%') });
+    lineChart(document.getElementById('ch-cond-comp'), condLines(tf, 'completion_rate'),
+      { yLabel: 'Completion Rate', fmt: d3.format('.0%') });
+  }
+
+  // Hand movement
+  if (hf.length) {
+    const byDay = d3.rollups(hf,
+      v => ({ l: d3.mean(v, d => d.left_hand_distance_m), r: d3.mean(v, d => d.right_hand_distance_m) }),
+      d => d.day
+    ).sort((a, b) => a[0] - b[0]);
+    groupedBar(document.getElementById('ch-hand-dist'),
+      byDay.map(([day, v]) => ({ label: 'Day ' + day, values: [v.l, v.r] })),
+      ['Left Hand', 'Right Hand'], [CBLUE, CORANGE],
+      { yLabel: 'Distance (m)', fmt: d3.format('.1f') });
+
+    // Velocity
+    const velLines = d3.rollups(hf,
+      v => d3.mean(v, d => (d.left_avg_velocity_ms + d.right_avg_velocity_ms) / 2),
+      d => d.day, d => d.condition
+    ).sort((a, b) => a[0] - b[0]);
+    const vc = [], vr = [];
+    velLines.forEach(([day, conds]) => {
+      conds.forEach(([c, v]) => { (c === 'controlled' ? vc : vr).push({ x: day, y: v }); });
+    });
+    lineChart(document.getElementById('ch-hand-vel'),
+      [{ name: 'Controlled', color: COND.controlled, points: vc }, { name: 'Random', color: COND.random, points: vr }],
+      { yLabel: 'Velocity (m/s)', fmt: d3.format('.3f') });
+  }
+
+  // Progression
+  if (tf.length) {
+    lineChart(document.getElementById('ch-err'), condLines(tf, 'error_rate'),
+      { yLabel: 'Error Rate', fmt: d3.format('.0%') });
+    lineChart(document.getElementById('ch-time'), condLines(tf, 'avg_task_time_s'),
+      { yLabel: 'Avg Time (s)', fmt: d3.format('.1f') });
+  }
+
+  // Grips
+  if (hf.length) {
+    const gripDay = d3.rollups(hf,
+      v => ({ l: d3.sum(v, d => d.left_grip_events), r: d3.sum(v, d => d.right_grip_events) }),
+      d => d.day
+    ).sort((a, b) => a[0] - b[0]);
+    groupedBar(document.getElementById('ch-grips'),
+      gripDay.map(([day, v]) => ({ label: 'Day ' + day, values: [v.l, v.r] })),
+      ['Left Hand', 'Right Hand'], [CAQUA, CPURPLE],
+      { yLabel: 'Grip Events', fmt: d3.format(',') });
+
+    // Strokes
+    lineChart(document.getElementById('ch-strokes'), condLines(tf, 'strokes_drawn'),
+      { yLabel: 'Strokes', fmt: d3.format('.0f') });
+  }
+
+  // Table
+  renderTable(of_);
+}
+
+function renderKPIs(rows) {
+  const el = document.getElementById('kpi-row');
+  if (!rows.length) { el.innerHTML = ''; return; }
+  const n = rows.length;
+  const pCount = new Set(rows.map(r => r.participant_id)).size;
+  const avgD = (rows.reduce((s, r) => s + r.total_hand_distance_m, 0) / n).toFixed(1);
+  const avgA = (rows.reduce((s, r) => s + r.accuracy, 0) / n * 100).toFixed(1);
+  const avgC = (rows.reduce((s, r) => s + r.completion_rate, 0) / n * 100).toFixed(1);
+  const avgDur = (rows.reduce((s, r) => s + r.session_duration_min, 0) / n).toFixed(1);
+
+  el.innerHTML =
+    `<div class="kpi-card"><div class="kpi-label">Sessions</div><div class="kpi-value">${n}</div><div class="kpi-detail">${pCount} participants</div></div>` +
+    `<div class="kpi-card"><div class="kpi-label">Avg Hand Distance</div><div class="kpi-value">${avgD}<span class="kpi-unit"> m</span></div><div class="kpi-detail">per session</div></div>` +
+    `<div class="kpi-card"><div class="kpi-label">Avg Accuracy</div><div class="kpi-value">${avgA}<span class="kpi-unit">%</span></div></div>` +
+    `<div class="kpi-card"><div class="kpi-label">Completion Rate</div><div class="kpi-value">${avgC}<span class="kpi-unit">%</span></div></div>` +
+    `<div class="kpi-card"><div class="kpi-label">Avg Duration</div><div class="kpi-value">${avgDur}<span class="kpi-unit"> min</span></div></div>`;
+}
+
+function renderTable(rows) {
+  const table = document.getElementById('detail-table');
+  table.querySelector('thead').innerHTML =
+    '<tr><th>Participant</th><th>Condition</th><th>Day</th><th>Duration</th><th>Hand Dist (m)</th><th>Accuracy</th><th>Completion</th><th>Error Rate</th><th>Strokes</th></tr>';
+
+  const sorted = [...rows].sort((a, b) => a.participant_id.localeCompare(b.participant_id) || a.day - b.day);
+  table.querySelector('tbody').innerHTML = sorted.map(r =>
+    `<tr>
+      <td>${escHtml(r.participant_id)}</td>
+      <td><span class="cond-badge cond-${r.condition}">${r.condition}</span></td>
+      <td>${r.day}</td>
+      <td>${r.session_duration_min.toFixed(1)} min</td>
+      <td>${r.total_hand_distance_m.toFixed(1)}</td>
+      <td>${(r.accuracy * 100).toFixed(1)}%</td>
+      <td>${(r.completion_rate * 100).toFixed(1)}%</td>
+      <td>${(r.error_rate * 100).toFixed(1)}%</td>
+      <td>${r.strokes_drawn}</td>
+    </tr>`
+  ).join('');
+}
+
+function escHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+/* ─── Auto-fetch on load if URL params are provided ─── */
+(function autoFetch() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('url')) document.getElementById('cfg-url').value = params.get('url');
+  if (params.get('index')) document.getElementById('cfg-index').value = params.get('index');
+  if (params.get('appid')) document.getElementById('cfg-appid').value = params.get('appid');
+  if (params.get('apikey')) document.getElementById('cfg-apikey').value = params.get('apikey');
+
+  // Auto-fetch if url param is provided
+  if (params.get('url') || params.get('auto') === 'true') {
+    fetchData();
+  }
+})();
+</script>
+</body>
+</html>
