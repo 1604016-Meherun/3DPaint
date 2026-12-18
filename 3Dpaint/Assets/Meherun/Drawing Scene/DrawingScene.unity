@@ -706,6 +706,10 @@ PrefabInstance:
       propertyPath: 'gameObjectsToTrack.Array.data[1]'
       value: 
       objectReference: {fileID: 115913210}
+    - target: {fileID: 4610087516668697060, guid: 2b89bb606d6436d4eadbeaeab6b105dd, type: 3}
+      propertyPath: indexName
+      value: 3dpaint_vr_study
+      objectReference: {fileID: 0}
     - target: {fileID: 6166614685206740983, guid: 2b89bb606d6436d4eadbeaeab6b105dd, type: 3}
       propertyPath: m_Name
       value: DataEchoLogger
