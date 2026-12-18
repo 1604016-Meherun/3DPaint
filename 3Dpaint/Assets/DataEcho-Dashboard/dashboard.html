@@ -224,20 +224,24 @@ body {
   <!-- ═══ Connection config ═══ -->
   <div class="config-bar" id="config-bar">
     <div class="config-field">
-      <label>DataEcho Backend URL</label>
-      <input type="text" id="cfg-url" placeholder="http://localhost:3000" value="http://localhost:3000">
+      <label>Elasticsearch URL</label>
+      <input type="text" id="cfg-url" placeholder="https://es.eac-services.host.ualr.edu" value="https://es.eac-services.host.ualr.edu">
     </div>
     <div class="config-field">
-      <label>Elasticsearch Index</label>
-      <input type="text" id="cfg-index" placeholder="dataecho" value="dataecho" style="min-width:160px">
+      <label>Index</label>
+      <input type="text" id="cfg-index" placeholder="unity_data" value="unity_data" style="min-width:160px">
     </div>
     <div class="config-field">
-      <label>App ID</label>
-      <input type="text" id="cfg-appid" placeholder="3dpaint" value="3dpaint" style="min-width:140px">
+      <label>Username</label>
+      <input type="text" id="cfg-user" placeholder="username" value="" style="min-width:120px">
     </div>
     <div class="config-field">
-      <label>API Key</label>
-      <input type="text" id="cfg-apikey" placeholder="your-api-key" style="min-width:160px">
+      <label>Password</label>
+      <input type="password" id="cfg-pass" placeholder="password" value="" style="min-width:120px">
+    </div>
+    <div class="config-field">
+      <label>App Name</label>
+      <input type="text" id="cfg-appid" placeholder="(auto-detect)" value="" style="min-width:140px">
     </div>
     <button class="btn btn-primary" id="btn-fetch" onclick="fetchData()">Fetch Data</button>
     <span class="status-msg" id="status-msg"></span>
@@ -339,31 +343,34 @@ function setStatus(msg, type) {
   el.className = 'status-msg' + (type ? ' ' + type : '');
 }
 
-/* ─── Fetch from Elasticsearch via DataEcho backend ─── */
+/* ─── Fetch from Elasticsearch (direct connection with Basic Auth) ─── */
 async function fetchData() {
   const baseUrl = document.getElementById('cfg-url').value.replace(/\/+$/, '');
-  const index = document.getElementById('cfg-index').value || 'dataecho';
+  const index = document.getElementById('cfg-index').value || 'unity_data';
+  const username = document.getElementById('cfg-user').value || '';
+  const password = document.getElementById('cfg-pass').value || '';
   const appId = document.getElementById('cfg-appid').value || '';
-  const apiKey = document.getElementById('cfg-apikey').value || '';
 
   const btn = document.getElementById('btn-fetch');
   btn.disabled = true;
-  setStatus('Fetching data…');
+  setStatus('Connecting to Elasticsearch…');
 
   try {
-    // Build Elasticsearch query — fetch all frames for this app
+    // Build Elasticsearch query — fetch all frames, optionally filter by appName
     const query = {
       size: 10000,
       sort: [{ timestamp: { order: 'asc' } }],
       query: appId
-        ? { bool: { must: [{ match: { appName: appId } }] } }
+        ? { bool: { must: [{ term: { 'appName.keyword': appId } }] } }
         : { match_all: {} }
     };
 
-    // Try DataEcho backend proxy endpoint first
-    let url = `${baseUrl}/api/es/${index}/_search`;
+    // Direct Elasticsearch endpoint with Basic Auth (like DataEcho ELKReplay)
+    const url = `${baseUrl}/${index}/_search`;
     const headers = { 'Content-Type': 'application/json' };
-    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+    if (username && password) {
+      headers['Authorization'] = 'Basic ' + btoa(username + ':' + password);
+    }
 
     let response;
     try {
@@ -371,28 +378,29 @@ async function fetchData() {
         method: 'POST', headers, body: JSON.stringify(query)
       });
     } catch (e) {
-      // Fallback: try direct Elasticsearch endpoint
-      url = `${baseUrl}/${index}/_search`;
-      response = await fetch(url, {
+      // Fallback: try backend proxy endpoint (if using DataEcho backend server)
+      const proxyUrl = `${baseUrl}/api/es/${index}/_search`;
+      response = await fetch(proxyUrl, {
         method: 'POST', headers, body: JSON.stringify(query)
       });
     }
 
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      const errText = await response.text().catch(() => '');
+      throw new Error(`HTTP ${response.status}: ${response.statusText}${errText ? ' — ' + errText.slice(0, 200) : ''}`);
     }
 
     const result = await response.json();
     const hits = result.hits?.hits || [];
 
     if (hits.length === 0) {
-      setStatus('No data found. Check your index name and app ID.', 'error');
+      setStatus('No data found. Check your index name' + (appId ? ' and app name.' : '. Try leaving App Name empty to see all data.'), 'error');
       btn.disabled = false;
       return;
     }
 
     allFrames = hits.map(h => h._source);
-    setStatus(`Loaded ${allFrames.length} frames`, 'ok');
+    setStatus(`Loaded ${allFrames.length} frames from ${index}`, 'ok');
 
     processFrames();
     showSections();
@@ -875,18 +883,17 @@ function escHtml(s) {
   return d.innerHTML;
 }
 
-/* ─── Auto-fetch on load if URL params are provided ─── */
+/* ─── Auto-fetch on load ─── */
 (function autoFetch() {
   const params = new URLSearchParams(location.search);
   if (params.get('url')) document.getElementById('cfg-url').value = params.get('url');
   if (params.get('index')) document.getElementById('cfg-index').value = params.get('index');
+  if (params.get('user')) document.getElementById('cfg-user').value = params.get('user');
+  if (params.get('pass')) document.getElementById('cfg-pass').value = params.get('pass');
   if (params.get('appid')) document.getElementById('cfg-appid').value = params.get('appid');
-  if (params.get('apikey')) document.getElementById('cfg-apikey').value = params.get('apikey');
 
-  // Auto-fetch if url param is provided
-  if (params.get('url') || params.get('auto') === 'true') {
-    fetchData();
-  }
+  // Auto-fetch on page load — DataEcho defaults are pre-filled
+  fetchData();
 })();
 </script>
 </body>
